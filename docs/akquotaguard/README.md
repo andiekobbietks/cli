@@ -115,7 +115,7 @@ The policy slice is in `crates/google-workspace/src/quota_policy.rs`, exported b
 - fail-closed behaviour when usage is unknown but a hard limit is configured;
 - explicit invalid-policy and invalid-snapshot denials.
 
-Twelve policy unit tests cover decision boundaries and arithmetic edge cases. The ledger adds eight tests for reservation lifecycle, hard-limit accounting, in-process concurrent reservations, reopen behaviour, stale locks, corruption, and duplicate resolution. The CLI parser adds two tests. Tests have been authored but have **not yet been executed** in this GitHub-connected editing session. The ledger does not estimate Google quota units, emit AgentSON events, or alter HTTP retries.
+Twelve policy unit tests cover decision boundaries and arithmetic edge cases. The ledger adds eight tests for reservation lifecycle, hard-limit accounting, in-process concurrent reservations, reopen behaviour, stale locks, corruption, and duplicate resolution. The CLI parser/help handling adds three tests. Tests have been authored but have **not yet been executed** in this GitHub-connected editing session. The ledger does not estimate Google quota units, emit AgentSON events, or alter HTTP retries.
 
 ## Integration sequence
 
