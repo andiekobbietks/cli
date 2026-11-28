@@ -90,7 +90,11 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
             let usage = ledger
                 .usage(bucket, start, end)
                 .map_err(|error| GwsError::Other(anyhow::Error::new(error)))?;
-            let observed = usage.used.saturating_add(usage.reserved);
+            let observed = usage.used.checked_add(usage.reserved).ok_or_else(|| {
+                GwsError::Validation(
+                    "Local usage total overflowed; refusing to evaluate preflight.".to_string(),
+                )
+            })?;
             let policy = QuotaPolicy {
                 hard_limit,
                 ..QuotaPolicy::default()
@@ -106,6 +110,10 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
                 PolicyDecision::Allow => ("allow", None),
                 PolicyDecision::Warn => ("warn", None),
                 PolicyDecision::RequireApproval => ("require_approval", None),
+                PolicyDecision::Deny(PolicyDenial::ArithmeticOverflow) => (
+                    "deny",
+                    Some(serde_json::json!({"type": "arithmetic_overflow"})),
+                ),
                 PolicyDecision::Deny(PolicyDenial::HardLimitExceeded { limit, projected }) => (
                     "deny",
                     Some(serde_json::json!({
