@@ -23,7 +23,7 @@
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
@@ -335,7 +335,18 @@ impl QuotaLedger {
     }
 
     fn append_event(&self, event: &LedgerEvent) -> Result<(), LedgerError> {
-        let mut file = OpenOptions::new().append(true).open(&self.path)?;
+        let mut file = OpenOptions::new().read(true).append(true).open(&self.path)?;
+        let length = file.metadata()?.len();
+        if length > 0 {
+            file.seek(SeekFrom::End(-1))?;
+            let mut last_byte = [0_u8; 1];
+            file.read_exact(&mut last_byte)?;
+            if last_byte[0] != b'\n' {
+                // A previous process may have completed a JSON event but
+                // crashed before writing its record delimiter.
+                file.write_all(b"\n")?;
+            }
+        }
         serde_json::to_writer(&mut file, event)?;
         file.write_all(b"\n")?;
         file.sync_all()?;
