@@ -34,6 +34,7 @@ mod helpers;
 mod logging;
 mod oauth_config;
 mod output;
+mod quota_commands;
 mod schema;
 mod services;
 mod setup;
@@ -136,6 +137,12 @@ async fn run() -> Result<(), GwsError> {
     if first_arg == "auth" {
         let auth_args: Vec<String> = args.iter().skip(2).cloned().collect();
         return auth_commands::handle_auth_command(&auth_args).await;
+    }
+
+    // Handle local quota-ledger commands (no Google API request is made).
+    if first_arg == "quota" {
+        let quota_args: Vec<String> = args.iter().skip(2).cloned().collect();
+        return quota_commands::handle_quota_command(&quota_args);
     }
 
     // Parse service name and optional version override
@@ -443,6 +450,7 @@ fn print_usage() {
     println!("USAGE:");
     println!("    gws <service> <resource> [sub-resource] <method> [flags]");
     println!("    gws schema <service.resource.method> [--resolve-refs]");
+    println!("    gws quota <status|reserve|commit|release> [options]");
     println!();
     println!("EXAMPLES:");
     println!("    gws drive files list --params '{{\"pageSize\": 10}}'");
@@ -450,6 +458,7 @@ fn print_usage() {
     println!("    gws sheets spreadsheets get --params '{{\"spreadsheetId\": \"...\"}}'");
     println!("    gws gmail users messages list --params '{{\"userId\": \"me\"}}'");
     println!("    gws schema drive.files.list");
+    println!("    gws quota status --bucket drive.files.list --window-start 0 --window-end 3600");
     println!();
     println!("FLAGS:");
     println!("    --params <JSON>       URL/Query parameters as JSON");
