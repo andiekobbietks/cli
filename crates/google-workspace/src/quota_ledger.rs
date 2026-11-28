@@ -550,6 +550,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let (_directory, ledger) = ledger();
+        fs::set_permissions(&ledger.path, fs::Permissions::from_mode(0o644)).unwrap();
+        let ledger = QuotaLedger::open(&ledger.path).unwrap();
         assert_eq!(
             fs::metadata(&ledger.path).unwrap().permissions().mode() & 0o777,
             0o600
