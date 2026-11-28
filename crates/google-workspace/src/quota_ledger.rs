@@ -24,7 +24,7 @@ use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -377,7 +377,7 @@ fn now_unix_ms() -> Result<u128, LedgerError> {
     Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|error| {
-            LedgerError::Io(std::io::Error::new(std::io::ErrorKind::Other, error))
+            LedgerError::Io(std::io::Error::other(error))
         })?
         .as_millis())
 }
