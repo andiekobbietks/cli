@@ -33,6 +33,10 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
         print_usage();
         return Ok(());
     }
+    if matches!(command, "plan" | "roadmap" | "info") {
+        print_plan();
+        return Ok(());
+    }
 
     let options = parse_options(&args[1..])?;
     let ledger_path = auth_commands::config_dir().join("quota-ledger.jsonl");
