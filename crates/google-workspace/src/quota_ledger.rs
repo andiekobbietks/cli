@@ -476,7 +476,8 @@ mod tests {
 
         let accepted = workers
             .into_iter()
-            .filter(|worker| worker.join().expect("worker thread panicked"))
+            .map(|worker| worker.join().expect("worker thread panicked"))
+            .filter(|accepted| *accepted)
             .count();
         assert_eq!(accepted, 5);
         assert_eq!(
