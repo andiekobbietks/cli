@@ -330,7 +330,7 @@ struct LedgerLock {
 impl Drop for LedgerLock {
     fn drop(&mut self) {
         let owns_lock = fs::read_to_string(&self.path)
-            .map(|contents| contents.lines().any(|line| line == format!("token={}", self.token)))
+            .map(|contents| contents.lines().any(|line| line.strip_prefix("token=") == Some(self.token.as_str())))
             .unwrap_or(false);
         if owns_lock {
             let _ = fs::remove_file(&self.path);
