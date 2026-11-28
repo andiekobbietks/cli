@@ -1,6 +1,8 @@
 # AKQuotaGuard foundation
 
-Status: deterministic policy engine, durable JSONL ledger prototype, and explicit local ledger CLI commands implemented. Ordinary Google API request execution remains unchanged; automatic enforcement is not enabled.
+Status: deterministic policy engine, JSONL ledger prototype, and explicit local ledger CLI commands implemented. This is a foundation preview, not production-ready. Ordinary Google API request execution remains unchanged; automatic enforcement is not enabled.
+
+See [the prioritized delivery backlog](BACKLOG.md), [acceptance specifications](acceptance/README.md), and [ledger crash model](LEDGER.md) for release gates and outstanding work.
 
 AKQuotaGuard is a quota-governance layer for Google Workspace API clients. It must remain useful with the community `gws` CLI, Google's supported `gwscli`, direct API clients, and future agent runtimes. It must not assume that a local counter is Google's authoritative quota meter.
 
@@ -115,7 +117,7 @@ The policy slice is in `crates/google-workspace/src/quota_policy.rs`, exported b
 - fail-closed behaviour when usage is unknown but a hard limit is configured;
 - explicit invalid-policy and invalid-snapshot denials.
 
-Twelve policy unit tests cover decision boundaries and arithmetic edge cases. The ledger tests cover reservation lifecycle, hard-limit accounting and overflow, in-process concurrent reservations, reopen behaviour, stale locks, corruption, duplicate resolution, and Unix-only private-file permissions. The CLI parser/help handling adds three tests. Tests have been authored but have **not yet been executed** in this GitHub-connected editing session. The ledger does not estimate Google quota units, emit AgentSON events, or alter HTTP retries.
+Twelve policy unit tests cover decision boundaries and arithmetic edge cases. The ledger tests cover reservation lifecycle, hard-limit accounting and overflow, in-process concurrent reservations, reopen behaviour, stale locks, corruption, duplicate resolution, JSONL delimiter recovery, and Unix-only private-file permissions. The CLI parser/help handling has focused unit tests. Gherkin files are specification-only and are not counted as executed acceptance tests. Tests have been authored but have **not yet been executed** in this GitHub-connected editing session. The ledger does not estimate Google quota units, emit AgentSON events, or alter HTTP retries.
 
 ## Integration sequence
 
@@ -126,6 +128,8 @@ Twelve policy unit tests cover decision boundaries and arithmetic edge cases. Th
 5. Add optional enforcement, with explicit configuration and approval semantics.
 6. Add AgentSON export and session analytics as separate adapters.
 7. Benchmark and test retry behaviour, concurrent requests, cancellation, clock changes, corrupt ledger, and network failures.
+
+See [BACKLOG.md](BACKLOG.md) for prioritized P0/P1/P2 work and objective exit evidence.
 
 ## Acceptance criteria
 
