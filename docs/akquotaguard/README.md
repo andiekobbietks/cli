@@ -1,0 +1,124 @@
+# AKQuotaGuard foundation
+
+Status: design foundation only. No request-path behaviour is changed by this document.
+
+AKQuotaGuard is a quota-governance layer for Google Workspace API clients. It must remain useful with the community `gws` CLI, Google's supported `gwscli`, direct API clients, and future agent runtimes. It must not assume that a local counter is Google's authoritative quota meter.
+
+## Existing behaviour discovered in this fork
+
+The upstream `google-workspace` crate already centralises HTTP execution in `crates/google-workspace/src/client.rs`:
+
+- `send_with_retry` retries HTTP 429 and transient connect/timeout errors.
+- It honours numeric `Retry-After` values and otherwise uses exponential delays (1, 2, 4 seconds), capped at 60 seconds.
+- It makes a final request after the retry loop.
+- It does not currently implement a persistent cross-process request ledger, configurable local budgets, preflight approvals, or a comprehensive Google quota-reason classifier.
+- The current retry helper is a useful integration point, but should not be replaced with a second competing retry loop.
+
+Before changing request semantics, inspect the current implementation and its tests. In particular, ensure a retry cannot duplicate a non-idempotent write. Retry eligibility must account for HTTP method, request replayability, and API idempotency guarantees.
+
+## Goals
+
+1. Give a human or agent an understandable estimate of remaining locally observed request budget.
+2. Warn and optionally block before a configured local budget is exhausted.
+3. Honour server throttling signals, including `Retry-After`, without retry storms.
+4. Attribute usage to the best-known project, service, method, principal, and time window.
+5. Preserve a machine-readable, privacy-conscious audit record.
+6. Work independently of a particular Workspace CLI or model provider.
+7. Be explicit about uncertainty and about activity outside the guarded process.
+
+## Non-goals
+
+- Increasing or bypassing Google-enforced quotas.
+- Claiming exact remaining quota when Google does not expose it.
+- Replacing Google Cloud quota dashboards or server-side enforcement.
+- Treating token spend, subscription allowance, API request quota, and billing as one metric.
+- Capturing email bodies, document content, OAuth tokens, or raw request payloads for quota accounting.
+
+## Proposed layers
+
+### 1. Policy and quota catalogue
+
+A versioned local policy maps a quota key to an operator-configured ceiling and window. A key should be as specific as the available evidence permits:
+
+`provider / project-fingerprint / service / method / principal-scope / window`
+
+Store configured ceilings separately from Google-published limits. Each value records its source, retrieval date, effective date, and confidence. Never silently copy a published quota into a local hard limit.
+
+### 2. Request gate
+
+Before dispatch, estimate the request's quota cost and ask the policy engine for one of:
+
+- `allow`
+- `warn`
+- `require_approval`
+- `deny`
+
+A request with unknown cost must remain unknown; do not assume one request always equals one quota unit. Batch methods and APIs with per-user, per-project, or per-minute dimensions need explicit cost rules.
+
+### 3. Response observer
+
+After dispatch, record the HTTP status, elapsed time, retry count, selected response headers, and a sanitised Google error reason. Parse structured Google error reasons such as `rateLimitExceeded`, `userRateLimitExceeded`, and `quotaExceeded` when present. Preserve the original response for the caller.
+
+Do not infer quota exhaustion from every 403. Authentication, permission, API-disabled, and policy errors are different failure classes.
+
+### 4. Local ledger
+
+Use an append-only, versioned event ledger with atomic writes and process-safe concurrency. A SQLite implementation is a candidate for the local ledger, but its transaction, locking, retention, and migration behaviour must be tested on Windows, macOS, and Linux before it becomes the default.
+
+The ledger stores metadata only. Project identifiers should be represented by a stable local fingerprint unless the user explicitly opts into retaining the raw identifier. Never store access tokens, refresh tokens, email/document content, or request bodies.
+
+### 5. Agent interface
+
+Expose read-only tools first:
+
+- `quota.status`: current configured limits, observed use, uncertainty, and last server signal.
+- `quota.preflight`: evaluate a proposed operation without executing it.
+- `quota.explain`: explain which rule would warn or block.
+- `quota.history`: inspect local usage events.
+
+Execution approval is a separate capability. An agent must not be able to weaken policy or change hard limits merely by requesting it. Policy changes require explicit user or administrator authority.
+
+## Safety defaults
+
+- Default to observe-only until a user configures a hard local budget.
+- Warn at configurable thresholds (suggested initial defaults: 70%, 85%, 95%).
+- A configured hard budget blocks new requests when the local ledger says the budget is exhausted.
+- If a hard-budget ledger is unavailable or corrupt, fail closed for the affected quota key and explain why.
+- If no hard budget is configured, ledger failure must not silently claim protection; report degraded observability.
+- Apply bounded exponential backoff with jitter and honour valid server `Retry-After` values.
+- Never retry a write unless the request is safely replayable or the API's idempotency semantics are known.
+- Use a shared limiter across concurrent tasks to avoid a thundering herd.
+- Make cancellation interrupt waits promptly.
+- Do not log credentials or sensitive request/response content.
+
+## Measurement truth model
+
+Every displayed number must be labelled as one of:
+
+- **Server-reported**: directly supplied by a documented Google response/header/dashboard.
+- **Locally observed**: counted by this guarded client only.
+- **Configured**: a ceiling chosen by the operator.
+- **Estimated**: derived from a documented cost model.
+- **Unknown**: evidence is insufficient.
+
+A local ledger cannot see other applications, other devices, other users, or requests made outside this client. Therefore it cannot guarantee the true remaining Google project quota. Google Cloud quota dashboards and API responses remain authoritative.
+
+## Integration sequence
+
+1. Add a pure policy model and deterministic unit tests; no HTTP behaviour changes.
+2. Add a request/response observation interface at the existing shared client boundary.
+3. Add a local ledger behind an interface and cross-platform concurrency tests.
+4. Add preflight and status commands/tools.
+5. Add optional enforcement, with explicit configuration and approval semantics.
+6. Add AgentSON export and session analytics as separate adapters.
+7. Benchmark and test retry behaviour, concurrent requests, cancellation, clock changes, corrupt ledger, and network failures.
+
+## Acceptance criteria
+
+- A test can simulate 429, 403 quota reasons, 5xx, timeout, and malformed responses without live Google credentials.
+- Non-idempotent requests are never automatically replayed without a proven safe condition.
+- Parallel callers cannot collectively exceed a configured local hard budget due to a race.
+- Ledger corruption is surfaced and never reported as zero usage.
+- All usage numbers identify their evidence class and scope.
+- The default installation sends no telemetry to a third party.
+- Existing CLI output and API behaviour remain unchanged when AKQuotaGuard is disabled.
