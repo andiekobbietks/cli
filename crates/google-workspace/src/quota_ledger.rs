@@ -50,6 +50,8 @@ pub enum LedgerError {
     UnknownReservation(String),
     #[error("reservation has already been resolved: {0}")]
     ReservationResolved(String),
+    #[error("quota usage arithmetic overflow; refusing to calculate or reserve against an incomplete total")]
+    UsageOverflow,
     #[error("local hard limit exceeded: limit {limit}, projected {projected}")]
     HardLimitExceeded { limit: u64, projected: u64 },
 }
@@ -140,8 +142,12 @@ impl QuotaLedger {
         validate_bucket(bucket_key, window_start, window_end)?;
         let _lock = self.acquire_lock()?;
         let records = self.read_records()?;
-        let summary = summarise(&records, bucket_key, window_start, window_end);
-        let projected = summary.used.saturating_add(summary.reserved).saturating_add(units);
+        let summary = summarise(&records, bucket_key, window_start, window_end)?;
+        let projected = summary
+            .used
+            .checked_add(summary.reserved)
+            .and_then(|total| total.checked_add(units))
+            .ok_or(LedgerError::UsageOverflow)?;
         if let Some(limit) = hard_limit {
             if projected > limit {
                 return Err(LedgerError::HardLimitExceeded { limit, projected });
@@ -190,7 +196,7 @@ impl QuotaLedger {
         validate_bucket(bucket_key, window_start, window_end)?;
         let _lock = self.acquire_lock()?;
         let records = self.read_records()?;
-        Ok(summarise(&records, bucket_key, window_start, window_end))
+        summarise(&records, bucket_key, window_start, window_end)
     }
 
     fn resolve(&self, reservation_id: &str, kind: EventKind) -> Result<(), LedgerError> {
@@ -354,7 +360,7 @@ fn summarise(
     bucket_key: &str,
     window_start: i64,
     window_end: i64,
-) -> UsageSummary {
+) -> Result<UsageSummary, LedgerError> {
     let mut summary = UsageSummary { used: 0, reserved: 0 };
     for record in records.values() {
         let event = &record.event;
@@ -366,15 +372,15 @@ fn summarise(
         }
         match record.state {
             ReservationState::Committed => {
-                summary.used = summary.used.saturating_add(event.units);
+                summary.used = summary.used.checked_add(event.units).ok_or(LedgerError::UsageOverflow)?;
             }
             ReservationState::Reserved => {
-                summary.reserved = summary.reserved.saturating_add(event.units);
+                summary.reserved = summary.reserved.checked_add(event.units).ok_or(LedgerError::UsageOverflow)?;
             }
             ReservationState::Released => {}
         }
     }
-    summary
+    Ok(summary)
 }
 
 fn new_reservation_id() -> String {
