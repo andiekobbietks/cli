@@ -215,12 +215,19 @@ impl QuotaLedger {
             .open(&self.lock_path)
         {
             Ok(mut file) => {
-                let lock = LedgerLock {
+                let token = new_reservation_id();
+                if let Err(error) = writeln!(file, "pid={}\\ntoken={token}", std::process::id()) {
+                    let _ = fs::remove_file(&self.lock_path);
+                    return Err(LedgerError::Io(error));
+                }
+                if let Err(error) = file.sync_all() {
+                    let _ = fs::remove_file(&self.lock_path);
+                    return Err(LedgerError::Io(error));
+                }
+                Ok(LedgerLock {
                     path: self.lock_path.clone(),
-                };
-                writeln!(file, "pid={}", std::process::id())?;
-                file.sync_all()?;
-                Ok(lock)
+                    token,
+                })
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 Err(LedgerError::Locked(self.lock_path.clone()))
@@ -317,11 +324,17 @@ impl QuotaLedger {
 
 struct LedgerLock {
     path: PathBuf,
+    token: String,
 }
 
 impl Drop for LedgerLock {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let owns_lock = fs::read_to_string(&self.path)
+            .map(|contents| contents.lines().any(|line| line == format!("token={}", self.token)))
+            .unwrap_or(false);
+        if owns_lock {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
