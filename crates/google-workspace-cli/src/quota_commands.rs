@@ -16,7 +16,10 @@
 
 use std::collections::HashMap;
 
-use google_workspace::quota_ledger::QuotaLedger;
+use google_workspace::{
+    quota_ledger::QuotaLedger,
+    quota_policy::{PolicyDecision, PolicyDenial, QuotaPolicy, UsageSnapshot},
+};
 
 use crate::{auth_commands, error::GwsError};
 
@@ -54,6 +57,91 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
                 "reserved": usage.reserved,
                 "ledger_location": "default user config directory",
                 "scope": "this ledger only",
+            }))
+        }
+        "preflight" => {
+            ensure_options(
+                &options,
+                &[
+                    "bucket",
+                    "window-start",
+                    "window-end",
+                    "capacity",
+                    "cost",
+                    "hard-limit",
+                ],
+            )?;
+            let bucket = required(&options, "bucket")?;
+            let start = parse_i64(required(&options, "window-start")?, "window-start")?;
+            let end = parse_i64(required(&options, "window-end")?, "window-end")?;
+            let capacity = parse_u64(required(&options, "capacity")?, "capacity")?;
+            let request_cost = options
+                .get("cost")
+                .map(|value| parse_u64(value, "cost"))
+                .transpose()?;
+            let hard_limit = options
+                .get("hard-limit")
+                .map(|value| parse_u64(value, "hard-limit"))
+                .transpose()?;
+            let usage = ledger
+                .usage(bucket, start, end)
+                .map_err(|error| GwsError::Other(anyhow::Error::new(error)))?;
+            let observed = usage.used.saturating_add(usage.reserved);
+            let policy = QuotaPolicy {
+                hard_limit,
+                ..QuotaPolicy::default()
+            };
+            let outcome = policy.evaluate(
+                Some(UsageSnapshot {
+                    used: observed,
+                    capacity,
+                }),
+                request_cost,
+            );
+            let (decision, reason) = match &outcome.decision {
+                PolicyDecision::Allow => ("allow", None),
+                PolicyDecision::Warn => ("warn", None),
+                PolicyDecision::RequireApproval => ("require_approval", None),
+                PolicyDecision::Deny(PolicyDenial::HardLimitExceeded { limit, projected }) => (
+                    "deny",
+                    Some(serde_json::json!({
+                        "type": "hard_limit_exceeded",
+                        "limit": limit,
+                        "projected": projected,
+                    })),
+                ),
+                PolicyDecision::Deny(PolicyDenial::UsageUnknownWithHardLimit) => (
+                    "deny",
+                    Some(serde_json::json!({"type": "usage_unknown_with_hard_limit"})),
+                ),
+                PolicyDecision::Deny(PolicyDenial::RequestCostUnknownWithHardLimit) => (
+                    "deny",
+                    Some(serde_json::json!({"type": "request_cost_unknown_with_hard_limit"})),
+                ),
+                PolicyDecision::Deny(PolicyDenial::InvalidSnapshot) => (
+                    "deny",
+                    Some(serde_json::json!({"type": "invalid_usage_snapshot"})),
+                ),
+                PolicyDecision::Deny(PolicyDenial::InvalidPolicy) => (
+                    "deny",
+                    Some(serde_json::json!({"type": "invalid_policy"})),
+                ),
+            };
+            print_json(serde_json::json!({
+                "decision": decision,
+                "reason": reason,
+                "evidence": "locally_observed",
+                "bucket_key": bucket,
+                "window_start": start,
+                "window_end": end,
+                "observed_used": usage.used,
+                "outstanding_reserved": usage.reserved,
+                "capacity": capacity,
+                "request_cost": request_cost,
+                "projected_usage": outcome.projected_usage,
+                "warning_threshold": outcome.warning_threshold,
+                "hard_limit": hard_limit,
+                "note": "Preflight is advisory; reserve separately to atomically claim a hard-limit budget.",
             }))
         }
         "reserve" => {
@@ -176,6 +264,7 @@ fn print_usage() {
     println!();
     println!("USAGE:");
     println!("    gws quota status --bucket KEY --window-start UNIX --window-end UNIX");
+    println!("    gws quota preflight --bucket KEY --window-start UNIX --window-end UNIX --capacity N [--cost N] [--hard-limit N]");
     println!("    gws quota reserve --bucket KEY --window-start UNIX --window-end UNIX --units N [--hard-limit N]");
     println!("    gws quota commit --reservation-id ID");
     println!("    gws quota release --reservation-id ID");
