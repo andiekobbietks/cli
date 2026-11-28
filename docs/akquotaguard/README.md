@@ -115,14 +115,14 @@ The policy slice is in `crates/google-workspace/src/quota_policy.rs`, exported b
 - fail-closed behaviour when usage is unknown but a hard limit is configured;
 - explicit invalid-policy and invalid-snapshot denials.
 
-Eleven policy unit tests cover decision boundaries and arithmetic edge cases. The ledger adds eight tests for reservation lifecycle, hard-limit accounting, in-process concurrent reservations, reopen behaviour, stale locks, corruption, and duplicate resolution. The CLI parser adds two tests. Tests have been authored but have **not yet been executed** in this GitHub-connected editing session. The ledger does not estimate Google quota units, emit AgentSON events, or alter HTTP retries.
+Twelve policy unit tests cover decision boundaries and arithmetic edge cases. The ledger adds eight tests for reservation lifecycle, hard-limit accounting, in-process concurrent reservations, reopen behaviour, stale locks, corruption, and duplicate resolution. The CLI parser adds two tests. Tests have been authored but have **not yet been executed** in this GitHub-connected editing session. The ledger does not estimate Google quota units, emit AgentSON events, or alter HTTP retries.
 
 ## Integration sequence
 
 1. [x] Add a pure policy model and deterministic unit tests; no HTTP behaviour changes.
 2. Add a request/response observation interface at the existing shared client boundary.
 3. [x] Add a durable JSONL ledger prototype with reservation/commit/release semantics; cross-platform process-concurrency validation remains outstanding.
-4. [x] Add explicit local status and reservation lifecycle CLI commands; preflight/approval tooling remains planned.
+4. [x] Add explicit local status, preflight, and reservation lifecycle CLI commands; interactive approval tooling remains planned.
 5. Add optional enforcement, with explicit configuration and approval semantics.
 6. Add AgentSON export and session analytics as separate adapters.
 7. Benchmark and test retry behaviour, concurrent requests, cancellation, clock changes, corrupt ledger, and network failures.
@@ -144,6 +144,7 @@ The fork now exposes local ledger lifecycle commands:
 
 ```sh
 gws quota status --bucket drive.files.list --window-start 0 --window-end 3600
+gws quota preflight --bucket drive.files.list --window-start 0 --window-end 3600 --capacity 100 --cost 1 --hard-limit 100
 gws quota reserve --bucket drive.files.list --window-start 0 --window-end 3600 --units 1 --hard-limit 100
 gws quota commit --reservation-id <id>
 gws quota release --reservation-id <id>
