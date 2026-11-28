@@ -2,7 +2,7 @@
 
 ## Why this backend first
 
-The initial durable backend is an append-only JSONL event log. It avoids adding a native SQLite dependency before the project has verified dependency policy, lockfile changes, and Windows/macOS/Linux builds. The API is intentionally small so a SQLite implementation can later satisfy the same reservation semantics.
+The initial durable backend is an append-only JSONL event log. On Unix, the ledger and active lock file are restricted to mode `0600`. It avoids adding a native SQLite dependency before the project has verified dependency policy, lockfile changes, and Windows/macOS/Linux builds. The API is intentionally small so a SQLite implementation can later satisfy the same reservation semantics.
 
 This is a prototype, not yet a production-ready database replacement.
 
