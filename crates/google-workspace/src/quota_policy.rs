@@ -329,10 +329,7 @@ mod tests {
         let result = policy.evaluate(snapshot(u64::MAX - 2, u64::MAX), Some(10));
         assert_eq!(
             result.decision,
-            PolicyDecision::Deny(PolicyDenial::HardLimitExceeded {
-                limit: u64::MAX - 1,
-                projected: u64::MAX,
-            })
+            PolicyDecision::Deny(PolicyDenial::ArithmeticOverflow)
         );
     }
 }
