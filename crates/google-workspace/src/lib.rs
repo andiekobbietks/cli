@@ -29,5 +29,6 @@ pub mod client;
 pub mod discovery;
 pub mod error;
 pub mod services;
+pub mod quota_ledger;
 pub mod quota_policy;
 pub mod validate;
