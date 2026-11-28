@@ -1,6 +1,6 @@
 # AKQuotaGuard foundation
 
-Status: deterministic policy engine and durable JSONL ledger prototype implemented; neither is connected to HTTP execution or CLI commands. Runtime enforcement remains disabled.
+Status: deterministic policy engine, durable JSONL ledger prototype, and explicit local ledger CLI commands implemented. Ordinary Google API request execution remains unchanged; automatic enforcement is not enabled.
 
 AKQuotaGuard is a quota-governance layer for Google Workspace API clients. It must remain useful with the community `gws` CLI, Google's supported `gwscli`, direct API clients, and future agent runtimes. It must not assume that a local counter is Google's authoritative quota meter.
 
@@ -105,7 +105,7 @@ A local ledger cannot see other applications, other devices, other users, or req
 
 ## Implemented slice
 
-The first runtime slice is in `crates/google-workspace/src/quota_policy.rs`, exported by the `google-workspace` crate. It provides a deterministic, side-effect-free policy evaluator with:
+The policy slice is in `crates/google-workspace/src/quota_policy.rs`, exported by the `google-workspace` crate. It provides a deterministic, side-effect-free policy evaluator with:
 
 - configurable warning thresholds (defaults: 70%, 85%, 95%);
 - an optional approval threshold (default: 95%);
@@ -115,14 +115,14 @@ The first runtime slice is in `crates/google-workspace/src/quota_policy.rs`, exp
 - fail-closed behaviour when usage is unknown but a hard limit is configured;
 - explicit invalid-policy and invalid-snapshot denials.
 
-Eleven policy unit tests cover decision boundaries and arithmetic edge cases. The ledger adds eight tests for reservation lifecycle, hard-limit accounting, reopen behaviour, stale locks, corruption, and duplicate resolution. Tests have been authored but have **not yet been executed** in this GitHub-connected editing session. The ledger does not estimate Google quota units, emit AgentSON events, or alter HTTP retries.
+Eleven policy unit tests cover decision boundaries and arithmetic edge cases. The ledger adds eight tests for reservation lifecycle, hard-limit accounting, in-process concurrent reservations, reopen behaviour, stale locks, corruption, and duplicate resolution. The CLI parser adds two tests. Tests have been authored but have **not yet been executed** in this GitHub-connected editing session. The ledger does not estimate Google quota units, emit AgentSON events, or alter HTTP retries.
 
 ## Integration sequence
 
 1. [x] Add a pure policy model and deterministic unit tests; no HTTP behaviour changes.
 2. Add a request/response observation interface at the existing shared client boundary.
 3. [x] Add a durable JSONL ledger prototype with reservation/commit/release semantics; cross-platform process-concurrency validation remains outstanding.
-4. Add preflight and status commands/tools.
+4. [x] Add explicit local status and reservation lifecycle CLI commands; preflight/approval tooling remains planned.
 5. Add optional enforcement, with explicit configuration and approval semantics.
 6. Add AgentSON export and session analytics as separate adapters.
 7. Benchmark and test retry behaviour, concurrent requests, cancellation, clock changes, corrupt ledger, and network failures.
