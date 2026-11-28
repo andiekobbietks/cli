@@ -113,14 +113,32 @@ impl QuotaPolicy {
         }
 
         let Some(request_cost) = request_cost else {
-            return if self.hard_limit.is_some() {
-                denied(PolicyDenial::RequestCostUnknownWithHardLimit, None)
+            if self.hard_limit.is_some() {
+                return denied(PolicyDenial::RequestCostUnknownWithHardLimit, None);
+            }
+            let numerator = (snapshot.used as u128) * 100;
+            let denominator = snapshot.capacity as u128;
+            let percent = numerator.div_ceil(denominator).min(100) as u8;
+            let warning = self
+                .warning_thresholds
+                .iter()
+                .copied()
+                .filter(|threshold| percent >= *threshold)
+                .max();
+            let decision = if self
+                .approval_threshold
+                .is_some_and(|threshold| percent >= threshold)
+            {
+                PolicyDecision::RequireApproval
+            } else if warning.is_some() {
+                PolicyDecision::Warn
             } else {
-                PolicyOutcome {
-                    decision: PolicyDecision::Allow,
-                    projected_usage: None,
-                    warning_threshold: None,
-                }
+                PolicyDecision::Allow
+            };
+            return PolicyOutcome {
+                decision,
+                projected_usage: None,
+                warning_threshold: warning,
             };
         };
 
@@ -273,6 +291,14 @@ mod tests {
             result.decision,
             PolicyDecision::Deny(PolicyDenial::RequestCostUnknownWithHardLimit)
         );
+        assert_eq!(result.projected_usage, None);
+    }
+
+    #[test]
+    fn unknown_request_cost_still_warns_on_current_observed_usage() {
+        let result = QuotaPolicy::default().evaluate(snapshot(85, 100), None);
+        assert_eq!(result.decision, PolicyDecision::Warn);
+        assert_eq!(result.warning_threshold, Some(85));
         assert_eq!(result.projected_usage, None);
     }
 
