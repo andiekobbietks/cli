@@ -136,3 +136,19 @@ Eleven policy unit tests cover decision boundaries and arithmetic edge cases. Th
 - All usage numbers identify their evidence class and scope.
 - The default installation sends no telemetry to a third party.
 - Existing CLI output and API behaviour remain unchanged when AKQuotaGuard is disabled.
+
+
+## Local CLI interface
+
+The fork now exposes local ledger lifecycle commands:
+
+```sh
+gws quota status --bucket drive.files.list --window-start 0 --window-end 3600
+gws quota reserve --bucket drive.files.list --window-start 0 --window-end 3600 --units 1 --hard-limit 100
+gws quota commit --reservation-id <id>
+gws quota release --reservation-id <id>
+```
+
+The ledger is stored as `quota-ledger.jsonl` in the CLI configuration directory (normally `~/.config/gws`; override with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`). These commands do not call Google APIs. The status output is explicitly scoped to this local ledger.
+
+This is a manual reservation interface, not automatic request-path enforcement. A caller must reserve before work, commit immediately before dispatch, and release only when it knows no request was sent. Do not claim that ordinary `gws drive ...` commands are protected yet.
