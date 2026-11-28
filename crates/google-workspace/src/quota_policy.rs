@@ -73,6 +73,7 @@ pub enum PolicyDecision {
 pub enum PolicyDenial {
     HardLimitExceeded { limit: u64, projected: u64 },
     UsageUnknownWithHardLimit,
+    RequestCostUnknownWithHardLimit,
     InvalidSnapshot,
     InvalidPolicy,
 }
@@ -87,7 +88,7 @@ impl QuotaPolicy {
     pub fn evaluate(
         &self,
         usage: Option<UsageSnapshot>,
-        request_cost: u64,
+        request_cost: Option<u64>,
     ) -> PolicyOutcome {
         if self.warning_thresholds.iter().any(|v| *v > 100)
             || self.approval_threshold.is_some_and(|v| v == 0 || v > 100)
@@ -111,6 +112,18 @@ impl QuotaPolicy {
             return denied(PolicyDenial::InvalidSnapshot, None);
         }
 
+        let Some(request_cost) = request_cost else {
+            return if self.hard_limit.is_some() {
+                denied(PolicyDenial::RequestCostUnknownWithHardLimit, None)
+            } else {
+                PolicyOutcome {
+                    decision: PolicyDecision::Allow,
+                    projected_usage: None,
+                    warning_threshold: None,
+                }
+            };
+        };
+
         let projected = snapshot.used.saturating_add(request_cost);
         if let Some(limit) = self.hard_limit {
             if projected > limit {
@@ -121,8 +134,9 @@ impl QuotaPolicy {
             }
         }
 
-        let percent = ((projected as u128) * 100 / snapshot.capacity as u128)
-            .min(100) as u8;
+        let numerator = (projected as u128) * 100;
+        let denominator = snapshot.capacity as u128;
+        let percent = ((numerator + denominator - 1) / denominator).min(100) as u8;
         let warning = self
             .warning_thresholds
             .iter()
@@ -167,21 +181,21 @@ mod tests {
 
     #[test]
     fn default_policy_allows_low_usage() {
-        let result = QuotaPolicy::default().evaluate(snapshot(10, 100), 5);
+        let result = QuotaPolicy::default().evaluate(snapshot(10, 100), Some(5));
         assert_eq!(result.decision, PolicyDecision::Allow);
         assert_eq!(result.projected_usage, Some(15));
     }
 
     #[test]
     fn warning_uses_highest_crossed_threshold() {
-        let result = QuotaPolicy::default().evaluate(snapshot(80, 100), 6);
+        let result = QuotaPolicy::default().evaluate(snapshot(80, 100), Some(6));
         assert_eq!(result.decision, PolicyDecision::Warn);
         assert_eq!(result.warning_threshold, Some(85));
     }
 
     #[test]
     fn approval_is_required_at_ninety_five_percent() {
-        let result = QuotaPolicy::default().evaluate(snapshot(90, 100), 5);
+        let result = QuotaPolicy::default().evaluate(snapshot(90, 100), Some(5));
         assert_eq!(result.decision, PolicyDecision::RequireApproval);
         assert_eq!(result.warning_threshold, Some(95));
     }
@@ -192,7 +206,7 @@ mod tests {
             hard_limit: Some(100),
             ..QuotaPolicy::default()
         };
-        let result = policy.evaluate(snapshot(95, 100), 6);
+        let result = policy.evaluate(snapshot(95, 100), Some(6));
         assert_eq!(
             result.decision,
             PolicyDecision::Deny(PolicyDenial::HardLimitExceeded {
@@ -208,13 +222,13 @@ mod tests {
             hard_limit: Some(100),
             ..QuotaPolicy::default()
         };
-        let result = policy.evaluate(snapshot(95, 100), 5);
+        let result = policy.evaluate(snapshot(95, 100), Some(5));
         assert_eq!(result.decision, PolicyDecision::RequireApproval);
     }
 
     #[test]
     fn unknown_usage_is_allowed_without_hard_limit() {
-        let result = QuotaPolicy::default().evaluate(None, 1);
+        let result = QuotaPolicy::default().evaluate(None, Some(1));
         assert_eq!(result.decision, PolicyDecision::Allow);
         assert_eq!(result.projected_usage, None);
     }
@@ -235,7 +249,7 @@ mod tests {
     #[test]
     fn invalid_snapshots_and_policies_are_denied() {
         assert_eq!(
-            QuotaPolicy::default().evaluate(snapshot(1, 0), 1).decision,
+            QuotaPolicy::default().evaluate(snapshot(1, 0), Some(1)).decision,
             PolicyDecision::Deny(PolicyDenial::InvalidSnapshot)
         );
         let invalid = QuotaPolicy {
@@ -243,9 +257,30 @@ mod tests {
             ..QuotaPolicy::default()
         };
         assert_eq!(
-            invalid.evaluate(snapshot(1, 100), 1).decision,
+            invalid.evaluate(snapshot(1, 100), Some(1)).decision,
             PolicyDecision::Deny(PolicyDenial::InvalidPolicy)
         );
+    }
+
+    #[test]
+    fn unknown_request_cost_fails_closed_with_hard_limit() {
+        let policy = QuotaPolicy {
+            hard_limit: Some(100),
+            ..QuotaPolicy::default()
+        };
+        let result = policy.evaluate(snapshot(10, 100), None);
+        assert_eq!(
+            result.decision,
+            PolicyDecision::Deny(PolicyDenial::RequestCostUnknownWithHardLimit)
+        );
+        assert_eq!(result.projected_usage, None);
+    }
+
+    #[test]
+    fn fractional_percentage_rounds_up_at_warning_boundary() {
+        let result = QuotaPolicy::default().evaluate(snapshot(690, 1000), Some(9));
+        assert_eq!(result.decision, PolicyDecision::Warn);
+        assert_eq!(result.warning_threshold, Some(70));
     }
 
     #[test]
@@ -254,7 +289,7 @@ mod tests {
             hard_limit: Some(u64::MAX - 1),
             ..QuotaPolicy::default()
         };
-        let result = policy.evaluate(snapshot(u64::MAX - 2, u64::MAX), 10);
+        let result = policy.evaluate(snapshot(u64::MAX - 2, u64::MAX), Some(10));
         assert_eq!(
             result.decision,
             PolicyDecision::Deny(PolicyDenial::HardLimitExceeded {
