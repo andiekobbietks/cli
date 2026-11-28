@@ -372,10 +372,16 @@ fn summarise(
         }
         match record.state {
             ReservationState::Committed => {
-                summary.used = summary.used.checked_add(event.units).ok_or(LedgerError::UsageOverflow)?;
+                summary.used = summary
+                    .used
+                    .checked_add(event.units)
+                    .ok_or(LedgerError::UsageOverflow)?;
             }
             ReservationState::Reserved => {
-                summary.reserved = summary.reserved.checked_add(event.units).ok_or(LedgerError::UsageOverflow)?;
+                summary.reserved = summary
+                    .reserved
+                    .checked_add(event.units)
+                    .ok_or(LedgerError::UsageOverflow)?;
             }
             ReservationState::Released => {}
         }
@@ -450,6 +456,25 @@ mod tests {
             error,
             LedgerError::HardLimitExceeded { limit: 5, projected: 6 }
         ));
+    }
+
+    #[test]
+    fn reservation_arithmetic_overflow_fails_closed_at_maximum_limit() {
+        let (_directory, ledger) = ledger();
+        ledger
+            .reserve("drive.files.list", 1, 2, u64::MAX, Some(u64::MAX))
+            .unwrap();
+        assert!(matches!(
+            ledger.reserve("drive.files.list", 1, 2, 1, Some(u64::MAX)),
+            Err(LedgerError::UsageOverflow)
+        ));
+        assert_eq!(
+            ledger.usage("drive.files.list", 1, 2).unwrap(),
+            UsageSummary {
+                used: 0,
+                reserved: u64::MAX,
+            }
+        );
     }
 
     #[test]
