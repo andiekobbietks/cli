@@ -28,7 +28,8 @@ until a CI run or reproducible test result is linked.
 | Pagination and batching | Not integrated | Every actual HTTP attempt/page is accounted for according to documented API cost semantics |
 | Cross-client quota sharing | Local ledger only | Clearly scoped project/user buckets and an explicit shared-store design; local ledger must not imply global visibility |
 | Configuration | Per-command hard limit; no persisted administrator policy | Validated versioned policy file, safe defaults, migration and precedence rules |
-| Audit export | AgentSON compatibility planned, not implemented | Stable event mapping with no secrets or personal content; schema compatibility tests |
+| Audit export | AgentSON v1.2 mapping documented; exporter not implemented | Stable correlated event mapping with no secrets or personal content; canonical schema and repository validator pass |
+| Agent Session Insights bridge | Reuse boundaries documented; no native AgentSON importer exists in the inspected tool | Explicit importer/manifest adapter, frozen source hashes, coverage reporting and deterministic reconciliation tests; analytics remains optional and cannot influence enforcement |
 
 ## P2 — operational hardening after P0/P1
 
@@ -40,6 +41,7 @@ until a CI run or reproducible test result is linked.
 | Performance | Full ledger replay for operations | Benchmarks at realistic ledger sizes; compaction only if measurements justify it |
 | Gherkin automation | Feature files are specifications only | Add a runner only if it provides value over Rust integration tests; otherwise maintain traceability without claiming executable Gherkin |
 | External quota reconciliation | Not implemented | Compare local estimates with authoritative Google quota telemetry where available; surface unknowns and drift |
+| Accountability evidence | Gherkin specification added; no exporter/validator pipeline | Correlation lifecycle tests, unknown-outcome semantics, privacy redaction, AgentSON v1.2 validation and independent offline report reconciliation |
 
 ## Explicitly out of scope for this release
 
@@ -58,4 +60,4 @@ until a CI run or reproducible test result is linked.
 
 ## Current release decision
 
-The current PR is a **foundation preview**, not production-ready. Keep it draft until the P0 exit evidence is attached. HTTP enforcement is a separate milestone and must not be implied by the local-ledger release.
+The current PR is a **foundation preview**, not production-ready. The inspected Agent Session Insights fork is an evidence/reporting tool, not a native AgentSON importer or Google quota meter; its direct bridge remains backlog work. Keep it draft until the P0 exit evidence is attached. HTTP enforcement is a separate milestone and must not be implied by the local-ledger release.
