@@ -59,7 +59,7 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
                 "window_end": end,
                 "used": usage.used,
                 "reserved": usage.reserved,
-                "ledger_location": "default user config directory",
+                "ledger_location": "GOOGLE_WORKSPACE_CLI_CONFIG_DIR override or default user config directory",
                 "scope": "this ledger only",
             }))
         }
