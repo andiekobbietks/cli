@@ -34,6 +34,7 @@ mod helpers;
 mod logging;
 mod oauth_config;
 mod output;
+mod quota_commands;
 mod schema;
 mod services;
 mod setup;
@@ -136,6 +137,12 @@ async fn run() -> Result<(), GwsError> {
     if first_arg == "auth" {
         let auth_args: Vec<String> = args.iter().skip(2).cloned().collect();
         return auth_commands::handle_auth_command(&auth_args).await;
+    }
+
+    // Handle local quota-ledger commands (no Google API request is made).
+    if first_arg == "quota" {
+        let quota_args: Vec<String> = args.iter().skip(2).cloned().collect();
+        return quota_commands::handle_quota_command(&quota_args);
     }
 
     // Parse service name and optional version override
@@ -441,8 +448,10 @@ fn print_usage() {
     println!("gws — Google Workspace CLI");
     println!();
     println!("USAGE:");
+    println!("    gws [--help|-h|help|/?]");
     println!("    gws <service> <resource> [sub-resource] <method> [flags]");
     println!("    gws schema <service.resource.method> [--resolve-refs]");
+    println!("    gws quota <status|preflight|reserve|commit|release|plan> [options]");
     println!();
     println!("EXAMPLES:");
     println!("    gws drive files list --params '{{\"pageSize\": 10}}'");
@@ -450,6 +459,8 @@ fn print_usage() {
     println!("    gws sheets spreadsheets get --params '{{\"spreadsheetId\": \"...\"}}'");
     println!("    gws gmail users messages list --params '{{\"userId\": \"me\"}}'");
     println!("    gws schema drive.files.list");
+    println!("    gws quota preflight --bucket drive.files.list --window-start 0 --window-end 3600 --capacity 100 --cost 1");
+    println!("    gws quota plan");
     println!();
     println!("FLAGS:");
     println!("    --params <JSON>       URL/Query parameters as JSON");
@@ -499,6 +510,12 @@ fn print_usage() {
         "    GOOGLE_WORKSPACE_CLI_LOG_FILE            Directory for JSON log files (daily rotation)"
     );
     println!();
+    println!("HELP:");
+    println!("    gws --help       Show this guide");
+    println!("    gws /?           Same as --help");
+    println!("    gws quota --help Local quota command syntax");
+    println!("    gws quota plan   AKQuotaGuard feature guide and roadmap");
+    println!();
     println!("EXIT CODES:");
     for (code, description) in crate::error::EXIT_CODE_DOCUMENTATION {
         println!("    {:<5}{}", code, description);
@@ -514,7 +531,7 @@ fn print_usage() {
 }
 
 fn is_help_flag(arg: &str) -> bool {
-    matches!(arg, "--help" | "-h")
+    matches!(arg, "--help" | "-h" | "help" | "/?")
 }
 
 fn is_version_flag(arg: &str) -> bool {
@@ -616,7 +633,8 @@ mod tests {
     fn test_is_help_flag() {
         assert!(is_help_flag("--help"));
         assert!(is_help_flag("-h"));
-        assert!(!is_help_flag("help"));
+        assert!(is_help_flag("help"));
+        assert!(is_help_flag("/?"));
         assert!(!is_help_flag("--h"));
     }
 
