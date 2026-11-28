@@ -118,7 +118,19 @@ impl QuotaLedger {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent)?;
         }
-        OpenOptions::new().create(true).append(true).open(&path)?;
+        let mut ledger_options = OpenOptions::new();
+        ledger_options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            ledger_options.mode(0o600);
+        }
+        ledger_options.open(&path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        }
         let mut lock_path = path.clone();
         let extension = path
             .extension()
@@ -215,11 +227,14 @@ impl QuotaLedger {
     }
 
     fn acquire_lock(&self) -> Result<LedgerLock, LedgerError> {
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&self.lock_path)
+        let mut lock_options = OpenOptions::new();
+        lock_options.write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            lock_options.mode(0o600);
+        }
+        match lock_options.open(&self.lock_path) {
             Ok(mut file) => {
                 let token = new_reservation_id();
                 if let Err(error) = writeln!(file, "pid={}\ntoken={token}", std::process::id()) {
@@ -527,6 +542,25 @@ mod tests {
             UsageSummary { used: 0, reserved: 2 }
         );
         assert!(!reservation.id.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ledger_and_lock_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_directory, ledger) = ledger();
+        assert_eq!(
+            fs::metadata(&ledger.path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        let lock = ledger.acquire_lock().unwrap();
+        assert_eq!(
+            fs::metadata(&lock.path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        drop(lock);
     }
 
     #[test]
