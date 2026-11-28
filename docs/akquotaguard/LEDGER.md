@@ -48,4 +48,4 @@ A reservation left unresolved by a crash remains counted as reserved. This is co
 
 ## API
 
-The library exports QuotaLedger::open, reserve, commit, release, and usage from google_workspace::quota_ledger. The ledger is not yet wired into the HTTP client or CLI commands.
+The library exports `QuotaLedger::open`, `reserve`, `commit`, `release`, and `usage` from `google_workspace::quota_ledger`. The explicit `gws quota` CLI commands use this ledger. Ordinary HTTP request execution is not yet wired to quota reservation or enforcement.
