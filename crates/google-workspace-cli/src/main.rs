@@ -633,7 +633,8 @@ mod tests {
     fn test_is_help_flag() {
         assert!(is_help_flag("--help"));
         assert!(is_help_flag("-h"));
-        assert!(!is_help_flag("help"));
+        assert!(is_help_flag("help"));
+        assert!(is_help_flag("/?"));
         assert!(!is_help_flag("--h"));
     }
 
