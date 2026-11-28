@@ -29,7 +29,7 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
         return Ok(());
     };
 
-    if matches!(command, "--help" | "-h" | "help" | "/?") {
+    if args.iter().any(|argument| is_help_flag(argument)) {
         print_usage();
         return Ok(());
     }
@@ -252,6 +252,10 @@ fn print_plan() {
     println!("    Project documentation: docs/akquotaguard/README.md");
 }
 
+fn is_help_flag(argument: &str) -> bool {
+    matches!(argument, "--help" | "-h" | "help" | "/?")
+}
+
 fn parse_options(args: &[String]) -> Result<HashMap<String, String>, GwsError> {
     let mut options = HashMap::new();
     let mut index = 0;
@@ -341,6 +345,14 @@ fn print_usage() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_aliases_are_recognised_anywhere_in_the_command() {
+        for alias in ["--help", "-h", "help", "/?"] {
+            assert!(is_help_flag(alias));
+        }
+        assert!(!is_help_flag("--hard-limit"));
+    }
 
     #[test]
     fn options_require_values_and_reject_duplicates() {
