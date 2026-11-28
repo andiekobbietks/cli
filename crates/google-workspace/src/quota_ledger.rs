@@ -447,6 +447,45 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_reservations_never_exceed_hard_limit() {
+        let (_directory, ledger) = ledger();
+        let ledger = std::sync::Arc::new(ledger);
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(12));
+        let workers: Vec<_> = (0..12)
+            .map(|_| {
+                let ledger = std::sync::Arc::clone(&ledger);
+                let barrier = std::sync::Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let started = std::time::Instant::now();
+                    loop {
+                        match ledger.reserve("drive.files.list", 1, 2, 1, Some(5)) {
+                            Ok(_reservation) => return true,
+                            Err(LedgerError::Locked(_))
+                                if started.elapsed() < std::time::Duration::from_secs(5) =>
+                            {
+                                std::thread::sleep(std::time::Duration::from_millis(1));
+                            }
+                            Err(LedgerError::HardLimitExceeded { .. }) => return false,
+                            Err(error) => panic!("unexpected ledger error: {error}"),
+                        }
+                    }
+                })
+            })
+            .collect();
+
+        let accepted = workers
+            .into_iter()
+            .filter(|worker| worker.join().expect("worker thread panicked"))
+            .count();
+        assert_eq!(accepted, 5);
+        assert_eq!(
+            ledger.usage("drive.files.list", 1, 2).unwrap(),
+            UsageSummary { used: 0, reserved: 5 }
+        );
+    }
+
+    #[test]
     fn unresolved_reservations_remain_counted_after_reopen() {
         let (directory, ledger) = ledger();
         let reservation = ledger.reserve("calendar.events.list", 1, 2, 2, Some(3)).unwrap();
