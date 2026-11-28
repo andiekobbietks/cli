@@ -15,13 +15,14 @@ step definitions. Do not count these scenarios as automated test passes.
 | `ledger.feature` | Reservation lifecycle, accounting, crash/reopen, locking, corruption, overflow, permissions | Implemented JSONL prototype; unit tests exist; cross-process and cross-platform validation remains |
 | `cli.feature` | Help, roadmap, parsing, required hard limit, invalid arguments | Implemented CLI surface; unit tests exist |
 | `http-enforcement.feature` | Pre-dispatch gating, Google error classification, retry safety, page accounting | **Pending**; ordinary HTTP request execution is not integrated |
+| `accountability.feature` | Correlation, unknown outcomes, privacy, AgentSON validation, report isolation | **Pending**; event exporter and schema-validation pipeline are not implemented |
 
 ## Coverage rules
 
 - A specification is not evidence that a behaviour is implemented.
 - Unit tests are not evidence that a test passed until CI or a local run reports success.
 - The current policy, ledger, and CLI tests are Rust unit tests. Their count is not a coverage percentage.
-- The HTTP feature is tagged `@pending` and must remain out of any claimed passing acceptance suite until request-path enforcement and response observation are implemented.
+- The HTTP and accountability features are tagged `@pending` and must remain out of any claimed passing acceptance suite until request-path enforcement, event export, and schema validation are implemented.
 - Keep the ledger's conservative crash semantics: unresolved reservations remain counted; malformed history and stale locks fail closed.
 - Add scenarios only for a distinct requirement, defect, boundary, or operational failure mode. Avoid duplicating equivalent examples merely to inflate scenario counts.
 
