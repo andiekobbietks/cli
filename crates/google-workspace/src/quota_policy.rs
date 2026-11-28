@@ -72,6 +72,7 @@ pub enum PolicyDecision {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PolicyDenial {
     HardLimitExceeded { limit: u64, projected: u64 },
+    ArithmeticOverflow,
     UsageUnknownWithHardLimit,
     RequestCostUnknownWithHardLimit,
     InvalidSnapshot,
@@ -142,7 +143,9 @@ impl QuotaPolicy {
             };
         };
 
-        let projected = snapshot.used.saturating_add(request_cost);
+        let Some(projected) = snapshot.used.checked_add(request_cost) else {
+            return denied(PolicyDenial::ArithmeticOverflow, None);
+        };
         if let Some(limit) = self.hard_limit {
             if projected > limit {
                 return denied(
@@ -318,9 +321,9 @@ mod tests {
     }
 
     #[test]
-    fn projected_usage_saturates_instead_of_overflowing() {
+    fn projected_usage_overflow_is_denied_even_at_maximum_hard_limit() {
         let policy = QuotaPolicy {
-            hard_limit: Some(u64::MAX - 1),
+            hard_limit: Some(u64::MAX),
             ..QuotaPolicy::default()
         };
         let result = policy.evaluate(snapshot(u64::MAX - 2, u64::MAX), Some(10));
