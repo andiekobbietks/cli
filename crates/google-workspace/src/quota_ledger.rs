@@ -216,7 +216,7 @@ impl QuotaLedger {
         {
             Ok(mut file) => {
                 let token = new_reservation_id();
-                if let Err(error) = writeln!(file, "pid={}\\ntoken={token}", std::process::id()) {
+                if let Err(error) = writeln!(file, "pid={}\ntoken={token}", std::process::id()) {
                     let _ = fs::remove_file(&self.lock_path);
                     return Err(LedgerError::Io(error));
                 }
