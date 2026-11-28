@@ -136,7 +136,7 @@ impl QuotaPolicy {
 
         let numerator = (projected as u128) * 100;
         let denominator = snapshot.capacity as u128;
-        let percent = ((numerator + denominator - 1) / denominator).min(100) as u8;
+        let percent = numerator.div_ceil(denominator).min(100) as u8;
         let warning = self
             .warning_thresholds
             .iter()
