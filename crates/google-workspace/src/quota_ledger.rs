@@ -504,6 +504,31 @@ mod tests {
     }
 
     #[test]
+    fn append_restores_missing_final_jsonl_delimiter() {
+        let (directory, ledger) = ledger();
+        let first = LedgerEvent {
+            schema_version: 1,
+            kind: EventKind::Reserved,
+            reservation_id: "recovered-delimiter".to_string(),
+            bucket_key: "drive.files.list".to_string(),
+            window_start: 1,
+            window_end: 2,
+            units: 2,
+            recorded_at_unix_ms: 1,
+        };
+        fs::write(&ledger.path, serde_json::to_vec(&first).unwrap()).unwrap();
+
+        let _second = ledger
+            .reserve("drive.files.list", 1, 2, 1, Some(5))
+            .unwrap();
+        let reopened = QuotaLedger::open(directory.path().join("quota.jsonl")).unwrap();
+        assert_eq!(
+            reopened.usage("drive.files.list", 1, 2).unwrap(),
+            UsageSummary { used: 0, reserved: 3 }
+        );
+    }
+
+    #[test]
     fn concurrent_reservations_never_exceed_hard_limit() {
         let (_directory, ledger) = ledger();
         let ledger = std::sync::Arc::new(ledger);
