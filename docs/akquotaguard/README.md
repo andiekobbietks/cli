@@ -153,3 +153,14 @@ gws quota release --reservation-id <id>
 The ledger is stored as `quota-ledger.jsonl` in the CLI configuration directory (normally `~/.config/gws`; override with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`). These commands do not call Google APIs. The status output is explicitly scoped to this local ledger.
 
 This is a manual reservation interface, not automatic request-path enforcement. A caller must reserve before work, commit immediately before dispatch, and release only when it knows no request was sent. Do not claim that ordinary `gws drive ...` commands are protected yet.
+
+
+## Built-in CLI help
+
+The quota command includes terminal help and a roadmap:
+
+- `gws quota --help`, `gws quota -h`, `gws quota help`, or `gws quota /?` prints command syntax.
+- `gws quota plan` (also `roadmap` or `info`) prints the feature guide, quick-start sequence, limitations, and planned work. It does not need to open the ledger.
+- `gws help`, `gws --help`, `gws -h`, or `gws /?` prints top-level CLI help.
+
+The roadmap labels current features as implemented and future integrations as planned; it does not imply that ordinary API requests are already protected.
