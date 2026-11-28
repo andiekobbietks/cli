@@ -15,7 +15,7 @@ until a CI run or reproducible test result is linked.
 | Filesystem failure semantics | I/O errors propagate; disk-full and permission-denied are not fault-injected | Tests or documented platform-specific limits prove no false successful reservation |
 | Durability boundary | Event file is sync'd; parent directory entry durability on first creation is not established | Document and test supported durability guarantees, including directory sync where supported |
 | Lock lifecycle | Stale locks intentionally fail closed | Operator recovery procedure documented and tested; no unsafe automatic stale-lock deletion |
-| Review | Earlier CodeRabbit findings resolved; latest review must be checked | No unresolved actionable comments on final commit |
+| Review | All four current inline review threads are resolved; CodeRabbit status check is successful on the current head | Recheck after the final code/documentation commit; no unresolved actionable comments |
 
 ## P1 — required before automatic HTTP enforcement
 
