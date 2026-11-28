@@ -33,7 +33,7 @@ A reservation left unresolved by a crash remains counted as reserved. This is co
 
 - Concurrent writers that encounter an existing lock receive LedgerError::Locked; callers should retry with bounded jitter or fail closed.
 - A stale lock after an unclean exit is not removed automatically. An operator must inspect the process and ledger before removing it.
-- Malformed, unsupported, or inconsistent event history returns a corruption error. The ledger never reports corrupt history as zero usage.
+- Malformed, unsupported, or inconsistent event history returns a corruption error. Usage totals or projected reservations that overflow `u64` return an explicit overflow error. The ledger never reports corrupt or unrepresentable history as zero usage.
 - Every appended event is synchronised before the operation returns.
 - This prototype has no compaction, migration, stale-reservation reconciliation, or automatic lock recovery.
 
