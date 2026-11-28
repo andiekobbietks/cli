@@ -44,10 +44,6 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
         .map_err(|error| GwsError::Other(anyhow::Error::new(error)))?;
 
     match command {
-        "plan" | "roadmap" | "info" => {
-            print_plan();
-            Ok(())
-        }
         "status" => {
             ensure_options(&options, &["bucket", "window-start", "window-end"])?;
             let bucket = required(&options, "bucket")?;
@@ -330,12 +326,15 @@ fn print_usage() {
     println!("USAGE:");
     println!("    gws quota [--help|-h|/?]");
     println!("    gws quota plan");
+    println!("    gws quota roadmap");
+    println!("    gws quota info");
     println!("    gws quota status --bucket KEY --window-start UNIX --window-end UNIX");
     println!("    gws quota preflight --bucket KEY --window-start UNIX --window-end UNIX --capacity N [--cost N] [--hard-limit N]");
     println!("    gws quota reserve --bucket KEY --window-start UNIX --window-end UNIX --units N [--hard-limit N]");
     println!("    gws quota commit --reservation-id ID");
     println!("    gws quota release --reservation-id ID");
     println!();
+    println!("Run gws quota plan for the feature guide, examples, limitations, and roadmap.");
     println!("The ledger is local-only and does not report Google's authoritative quota.");
     println!("Commit a reservation immediately before dispatch. Release only if not dispatched.");
     println!("A stale lock or corrupt ledger fails closed and requires operator inspection.");
