@@ -157,12 +157,9 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
             let start = parse_i64(required(&options, "window-start")?, "window-start")?;
             let end = parse_i64(required(&options, "window-end")?, "window-end")?;
             let units = parse_u64(required(&options, "units")?, "units")?;
-            let hard_limit = options
-                .get("hard-limit")
-                .map(|value| parse_u64(value, "hard-limit"))
-                .transpose()?;
+            let hard_limit = parse_u64(required(&options, "hard-limit")?, "hard-limit")?;
             let reservation = ledger
-                .reserve(bucket, start, end, units, hard_limit)
+                .reserve(bucket, start, end, units, Some(hard_limit))
                 .map_err(|error| GwsError::Other(anyhow::Error::new(error)))?;
             print_json(serde_json::json!({
                 "state": "reserved",
@@ -209,7 +206,7 @@ fn print_plan() {
     println!("AVAILABLE IN THIS BRANCH");
     println!("    [implemented] status       Read used and outstanding reserved units from this ledger.");
     println!("    [implemented] preflight    Evaluate a proposed cost against supplied capacity and policy.");
-    println!("    [implemented] reserve      Atomically reserve local units against an optional hard limit.");
+    println!("    [implemented] reserve      Atomically reserve local units against the supplied hard limit.");
     println!("    [implemented] commit       Convert a reservation into locally committed usage.");
     println!("    [implemented] release      Release a reservation only when dispatch did not occur.");
     println!("    [implemented] plan         Show this guide and distinguish current from planned work.");
@@ -232,7 +229,8 @@ fn print_plan() {
     println!("    - The ledger is local to this machine/configuration directory.");
     println!("    - It cannot see quota use by other apps, users, devices, or API clients.");
     println!("    - Capacity and request cost are caller-supplied; Google quota units vary by API.");
-    println!("    - Preflight is advisory. Reserve is the atomic local hard-limit operation.");
+    println!("    - Preflight is advisory. Reserve requires a caller-supplied hard limit on every call.");
+    println!("    - The CLI does not yet persist one administrator-controlled limit per bucket; keep limits consistent.");
     println!("    - Ordinary gws API requests are NOT automatically guarded yet.");
     println!("    - Existing HTTP retry behaviour is unchanged.");
     println!("    - A stale lock or corrupt ledger fails closed and needs operator inspection.");
@@ -330,7 +328,7 @@ fn print_usage() {
     println!("    gws quota info");
     println!("    gws quota status --bucket KEY --window-start UNIX --window-end UNIX");
     println!("    gws quota preflight --bucket KEY --window-start UNIX --window-end UNIX --capacity N [--cost N] [--hard-limit N]");
-    println!("    gws quota reserve --bucket KEY --window-start UNIX --window-end UNIX --units N [--hard-limit N]");
+    println!("    gws quota reserve --bucket KEY --window-start UNIX --window-end UNIX --units N --hard-limit N");
     println!("    gws quota commit --reservation-id ID");
     println!("    gws quota release --reservation-id ID");
     println!();
