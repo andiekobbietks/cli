@@ -29,7 +29,7 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
         return Ok(());
     };
 
-    if args.iter().any(|argument| is_help_flag(argument)) {
+    if is_help_flag(command) || has_help_flag_in_options(&args[1..]) {
         print_usage();
         return Ok(());
     }
@@ -264,6 +264,23 @@ fn is_help_flag(argument: &str) -> bool {
     matches!(argument, "--help" | "-h" | "help" | "/?")
 }
 
+fn has_help_flag_in_options(args: &[String]) -> bool {
+    let mut index = 0;
+    while index < args.len() {
+        let argument = args[index].as_str();
+        if argument.starts_with("--") && !argument.contains('=') {
+            // The next token is this option's value, not a command/help alias.
+            index += 2;
+            continue;
+        }
+        if matches!(argument, "--help" | "-h") {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
 fn parse_options(args: &[String]) -> Result<HashMap<String, String>, GwsError> {
     let mut options = HashMap::new();
     let mut index = 0;
@@ -355,11 +372,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn help_aliases_are_recognised_anywhere_in_the_command() {
+    fn help_aliases_are_recognised_in_command_position() {
         for alias in ["--help", "-h", "help", "/?"] {
             assert!(is_help_flag(alias));
         }
         assert!(!is_help_flag("--hard-limit"));
+    }
+
+    #[test]
+    fn help_detection_does_not_consume_option_values() {
+        for value in ["help", "-h", "/?"] {
+            let args = vec!["--bucket".to_string(), value.to_string()];
+            assert!(!has_help_flag_in_options(&args));
+        }
+        assert!(has_help_flag_in_options(&["--bucket".to_string(), "x".to_string(), "--help".to_string()]));
+        assert!(has_help_flag_in_options(&["-h".to_string()]));
     }
 
     #[test]
