@@ -90,7 +90,7 @@ impl QuotaPolicy {
         usage: Option<UsageSnapshot>,
         request_cost: Option<u64>,
     ) -> PolicyOutcome {
-        if self.warning_thresholds.iter().any(|v| *v > 100)
+        if self.warning_thresholds.iter().any(|v| *v == 0 || *v > 100)
             || self.approval_threshold.is_some_and(|v| v == 0 || v > 100)
         {
             return denied(PolicyDenial::InvalidPolicy, None);
@@ -276,6 +276,14 @@ mod tests {
         };
         assert_eq!(
             invalid.evaluate(snapshot(1, 100), Some(1)).decision,
+            PolicyDecision::Deny(PolicyDenial::InvalidPolicy)
+        );
+        let zero_threshold = QuotaPolicy {
+            warning_thresholds: vec![0],
+            ..QuotaPolicy::default()
+        };
+        assert_eq!(
+            zero_threshold.evaluate(snapshot(1, 100), Some(1)).decision,
             PolicyDecision::Deny(PolicyDenial::InvalidPolicy)
         );
     }
