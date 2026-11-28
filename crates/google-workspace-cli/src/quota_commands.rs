@@ -268,13 +268,13 @@ fn has_help_flag_in_options(args: &[String]) -> bool {
     let mut index = 0;
     while index < args.len() {
         let argument = args[index].as_str();
+        if matches!(argument, "--help" | "-h") {
+            return true;
+        }
         if argument.starts_with("--") && !argument.contains('=') {
             // The next token is this option's value, not a command/help alias.
             index += 2;
             continue;
-        }
-        if matches!(argument, "--help" | "-h") {
-            return true;
         }
         index += 1;
     }
