@@ -450,7 +450,7 @@ fn print_usage() {
     println!("USAGE:");
     println!("    gws <service> <resource> [sub-resource] <method> [flags]");
     println!("    gws schema <service.resource.method> [--resolve-refs]");
-    println!("    gws quota <status|reserve|commit|release> [options]");
+    println!("    gws quota <status|preflight|reserve|commit|release|plan> [options]");
     println!();
     println!("EXAMPLES:");
     println!("    gws drive files list --params '{{\"pageSize\": 10}}'");
@@ -458,7 +458,8 @@ fn print_usage() {
     println!("    gws sheets spreadsheets get --params '{{\"spreadsheetId\": \"...\"}}'");
     println!("    gws gmail users messages list --params '{{\"userId\": \"me\"}}'");
     println!("    gws schema drive.files.list");
-    println!("    gws quota status --bucket drive.files.list --window-start 0 --window-end 3600");
+    println!("    gws quota preflight --bucket drive.files.list --window-start 0 --window-end 3600 --capacity 100 --cost 1");
+    println!("    gws quota plan");
     println!();
     println!("FLAGS:");
     println!("    --params <JSON>       URL/Query parameters as JSON");
@@ -523,7 +524,7 @@ fn print_usage() {
 }
 
 fn is_help_flag(arg: &str) -> bool {
-    matches!(arg, "--help" | "-h")
+    matches!(arg, "--help" | "-h" | "help" | "/?")
 }
 
 fn is_version_flag(arg: &str) -> bool {
