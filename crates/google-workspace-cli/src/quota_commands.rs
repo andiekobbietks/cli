@@ -272,8 +272,16 @@ fn has_help_flag_in_options(args: &[String]) -> bool {
             return true;
         }
         if argument.starts_with("--") && !argument.contains('=') {
-            // The next token is this option's value, not a command/help alias.
-            index += 2;
+            // Match parse_options: only consume a following token when it is
+            // accepted as a value. A flag-like token remains visible as help.
+            if args
+                .get(index + 1)
+                .is_some_and(|value| !value.starts_with("--"))
+            {
+                index += 2;
+            } else {
+                index += 1;
+            }
             continue;
         }
         index += 1;
@@ -384,9 +392,21 @@ mod tests {
         for value in ["help", "-h", "/?"] {
             let args = vec!["--bucket".to_string(), value.to_string()];
             assert!(!has_help_flag_in_options(&args));
+            assert!(parse_options(&args).is_ok());
         }
-        assert!(has_help_flag_in_options(&["--bucket".to_string(), "x".to_string(), "--help".to_string()]));
+        assert!(has_help_flag_in_options(&[
+            "--bucket".to_string(),
+            "x".to_string(),
+            "--help".to_string(),
+        ]));
         assert!(has_help_flag_in_options(&["-h".to_string()]));
+    }
+
+    #[test]
+    fn help_detection_preserves_flags_rejected_as_option_values() {
+        let args = vec!["--bucket".to_string(), "--help".to_string()];
+        assert!(has_help_flag_in_options(&args));
+        assert!(parse_options(&args).is_err());
     }
 
     #[test]
