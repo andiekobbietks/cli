@@ -448,6 +448,7 @@ fn print_usage() {
     println!("gws — Google Workspace CLI");
     println!();
     println!("USAGE:");
+    println!("    gws [--help|-h|help|/?]");
     println!("    gws <service> <resource> [sub-resource] <method> [flags]");
     println!("    gws schema <service.resource.method> [--resolve-refs]");
     println!("    gws quota <status|preflight|reserve|commit|release|plan> [options]");
@@ -508,6 +509,12 @@ fn print_usage() {
     println!(
         "    GOOGLE_WORKSPACE_CLI_LOG_FILE            Directory for JSON log files (daily rotation)"
     );
+    println!();
+    println!("HELP:");
+    println!("    gws --help       Show this guide");
+    println!("    gws /?           Same as --help");
+    println!("    gws quota --help Local quota command syntax");
+    println!("    gws quota plan   AKQuotaGuard feature guide and roadmap");
     println!();
     println!("EXIT CODES:");
     for (code, description) in crate::error::EXIT_CODE_DOCUMENTATION {
