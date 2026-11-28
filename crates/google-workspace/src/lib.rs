@@ -23,12 +23,14 @@
 //! - [`error`] — Structured error types
 //! - [`services`] — Service name registry and resolution
 //! - [`validate`] — Input validation and URL encoding utilities
-//! - [`client`] — HTTP client with retry logic\n//! - [`quota_policy`] — deterministic local quota policy evaluation
+//! - [`client`] — HTTP client with retry logic
+//! - [`quota_policy`] — deterministic local quota policy evaluation
+//! - [`quota_ledger`] — durable local usage reservations and accounting
 
 pub mod client;
 pub mod discovery;
 pub mod error;
-pub mod services;
 pub mod quota_ledger;
 pub mod quota_policy;
+pub mod services;
 pub mod validate;
