@@ -110,11 +110,11 @@ The first runtime slice is in `crates/google-workspace/src/quota_policy.rs`, exp
 - configurable warning thresholds (defaults: 70%, 85%, 95%);
 - an optional approval threshold (default: 95%);
 - an optional local hard limit;
-- projected-usage evaluation with saturating arithmetic;
+- projected-usage evaluation with saturating arithmetic and conservative percentage rounding;\n- explicit unknown request-cost handling, including fail-closed behaviour under a hard limit;
 - fail-closed behaviour when usage is unknown but a hard limit is configured;
 - explicit invalid-policy and invalid-snapshot denials.
 
-Nine unit tests cover the core decision boundaries and arithmetic edge cases. They have been authored but have **not yet been executed** in this GitHub-connected editing session. This module does not persist counters, estimate Google quota units, emit AgentSON events, or alter HTTP retries.
+Eleven unit tests cover the core decision boundaries and arithmetic edge cases. They have been authored but have **not yet been executed** in this GitHub-connected editing session. This module does not persist counters, estimate Google quota units, emit AgentSON events, or alter HTTP retries.
 
 ## Integration sequence
 
