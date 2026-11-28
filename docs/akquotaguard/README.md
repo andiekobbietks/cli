@@ -152,7 +152,7 @@ gws quota release --reservation-id <id>
 
 The ledger is stored as `quota-ledger.jsonl` in the CLI configuration directory (normally `~/.config/gws`; override with `GOOGLE_WORKSPACE_CLI_CONFIG_DIR`). These commands do not call Google APIs. The status output is explicitly scoped to this local ledger.
 
-This is a manual reservation interface, not automatic request-path enforcement. A caller must reserve before work, commit immediately before dispatch, and release only when it knows no request was sent. Do not claim that ordinary `gws drive ...` commands are protected yet.
+This is a manual reservation interface, not automatic request-path enforcement. The CLI requires `--hard-limit` on every reservation to prevent accidental unbounded reservations. That limit is caller-supplied per invocation, not yet a persisted administrator-controlled bucket policy, so callers must keep it consistent. A caller must reserve before work, commit immediately before dispatch, and release only when it knows no request was sent. Do not claim that ordinary `gws drive ...` commands are protected yet.
 
 
 ## Built-in CLI help
@@ -164,3 +164,8 @@ The quota command includes terminal help and a roadmap:
 - `gws help`, `gws --help`, `gws -h`, or `gws /?` prints top-level CLI help.
 
 The roadmap labels current features as implemented and future integrations as planned; it does not imply that ordinary API requests are already protected.
+
+
+### Reservation hard-limit requirement
+
+The CLI's `reserve` command requires `--hard-limit` on every call. This is a per-invocation caller-supplied ceiling, not a persisted policy. The library ledger API retains an optional limit for callers that deliberately need observe-only reservations. A future policy configuration command must persist and protect bucket-level limits before claiming durable administrator policy.
