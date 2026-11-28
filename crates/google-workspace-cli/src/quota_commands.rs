@@ -52,7 +52,7 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
                 "window_end": end,
                 "used": usage.used,
                 "reserved": usage.reserved,
-                "ledger": ledger_path,
+                "ledger_location": "default user config directory",\n                "scope": "this ledger only",
             }))
         }
         "reserve" => {
