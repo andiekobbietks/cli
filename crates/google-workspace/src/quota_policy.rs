@@ -239,7 +239,7 @@ mod tests {
             hard_limit: Some(100),
             ..QuotaPolicy::default()
         };
-        let result = policy.evaluate(None, 1);
+        let result = policy.evaluate(None, Some(1));
         assert_eq!(
             result.decision,
             PolicyDecision::Deny(PolicyDenial::UsageUnknownWithHardLimit)
