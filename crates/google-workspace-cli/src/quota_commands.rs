@@ -29,7 +29,7 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
         return Ok(());
     };
 
-    if matches!(command, "--help" | "-h" | "help") {
+    if matches!(command, "--help" | "-h" | "help" | "/?") {
         print_usage();
         return Ok(());
     }
@@ -40,6 +40,10 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
         .map_err(|error| GwsError::Other(anyhow::Error::new(error)))?;
 
     match command {
+        "plan" | "roadmap" | "info" => {
+            print_plan();
+            Ok(())
+        }
         "status" => {
             ensure_options(&options, &["bucket", "window-start", "window-end"])?;
             let bucket = required(&options, "bucket")?;
@@ -187,10 +191,67 @@ pub fn handle_quota_command(args: &[String]) -> Result<(), GwsError> {
         _ => {
             print_usage();
             Err(GwsError::Validation(format!(
-                "Unknown quota command '{command}'. Expected status, reserve, commit, or release."
+                "Unknown quota command '{command}'. Expected status, preflight, reserve, commit, release, or plan."
             )))
         }
     }
+}
+
+
+fn print_plan() {
+    println!("AKQuotaGuard — feature guide and implementation roadmap");
+    println!();
+    println!("PURPOSE");
+    println!("    Local governance for Google Workspace API automation: inspect usage recorded");
+    println!("    by this CLI, evaluate proposed work, and reserve a local request budget.");
+    println!("    This does NOT read or increase Google's authoritative quota.");
+    println!();
+    println!("AVAILABLE IN THIS BRANCH");
+    println!("    [implemented] status       Read used and outstanding reserved units from this ledger.");
+    println!("    [implemented] preflight    Evaluate a proposed cost against supplied capacity and policy.");
+    println!("    [implemented] reserve      Atomically reserve local units against an optional hard limit.");
+    println!("    [implemented] commit       Convert a reservation into locally committed usage.");
+    println!("    [implemented] release      Release a reservation only when dispatch did not occur.");
+    println!("    [implemented] plan         Show this guide and distinguish current from planned work.");
+    println!();
+    println!("QUICK START");
+    println!("    1. Choose a stable, non-sensitive bucket key, e.g. drive.files.list.");
+    println!("    2. Supply the quota window boundaries as Unix timestamps.");
+    println!("    3. Run gws quota status to inspect this local ledger.");
+    println!("    4. Run gws quota preflight with a known capacity and estimated request cost.");
+    println!("    5. Run gws quota reserve to atomically claim budget before dispatch.");
+    println!("    6. Run gws quota commit immediately before sending the request.");
+    println!("       Release only if you know the request was never dispatched.");
+    println!();
+    println!("EXAMPLE");
+    println!("    gws quota preflight --bucket drive.files.list --window-start 0 --window-end 3600 --capacity 100 --cost 1 --hard-limit 90");
+    println!("    gws quota reserve --bucket drive.files.list --window-start 0 --window-end 3600 --units 1 --hard-limit 90");
+    println!("    gws quota commit --reservation-id <ID>");
+    println!();
+    println!("IMPORTANT LIMITATIONS");
+    println!("    - The ledger is local to this machine/configuration directory.");
+    println!("    - It cannot see quota use by other apps, users, devices, or API clients.");
+    println!("    - Capacity and request cost are caller-supplied; Google quota units vary by API.");
+    println!("    - Preflight is advisory. Reserve is the atomic local hard-limit operation.");
+    println!("    - Ordinary gws API requests are NOT automatically guarded yet.");
+    println!("    - Existing HTTP retry behaviour is unchanged.");
+    println!("    - A stale lock or corrupt ledger fails closed and needs operator inspection.");
+    println!("    - Never use email addresses, OAuth tokens, document names, or content as bucket keys.");
+    println!();
+    println!("ROADMAP — NOT YET IMPLEMENTED");
+    println!("    [planned] Request-path integration in the shared HTTP executor.");
+    println!("    [planned] Google quota error/reason classification and Retry-After observations.");
+    println!("    [planned] Interactive approval and policy configuration.");
+    println!("    [planned] AgentSON audit-event export (without changing AgentSON v1.2).");
+    println!("    [planned] Analytics and measured-vs-estimated reporting.");
+    println!("    [planned] Cross-platform multi-process tests, recovery, retention, and ledger compaction.");
+    println!("    [under evaluation] SQLite backend after transaction and portability tests.");
+    println!();
+    println!("HELP");
+    println!("    gws quota --help       Command syntax");
+    println!("    gws quota plan         This overview and roadmap");
+    println!("    gws quota /?           Same as --help");
+    println!("    Project documentation: docs/akquotaguard/README.md");
 }
 
 fn parse_options(args: &[String]) -> Result<HashMap<String, String>, GwsError> {
@@ -263,6 +324,8 @@ fn print_usage() {
     println!("gws quota — inspect and manage the local quota ledger");
     println!();
     println!("USAGE:");
+    println!("    gws quota [--help|-h|/?]");
+    println!("    gws quota plan");
     println!("    gws quota status --bucket KEY --window-start UNIX --window-end UNIX");
     println!("    gws quota preflight --bucket KEY --window-start UNIX --window-end UNIX --capacity N [--cost N] [--hard-limit N]");
     println!("    gws quota reserve --bucket KEY --window-start UNIX --window-end UNIX --units N [--hard-limit N]");
