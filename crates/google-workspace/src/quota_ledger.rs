@@ -1,0 +1,478 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Durable, append-only local quota ledger.
+//!
+//! This first backend uses JSON Lines and an atomic create-new lock file so it
+//! adds no native dependency to the CLI's cross-platform build. A stale lock
+//! after an unclean process exit is deliberately fail-closed and requires
+//! operator inspection. SQLite remains a candidate backend after equivalent
+//! cross-platform locking and migration tests exist.
+
+use std::{
+    collections::HashMap,
+    fs::{self, File, OpenOptions},
+    io::{BufRead, BufReader, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+static NEXT_RESERVATION_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug, Error)]
+pub enum LedgerError {
+    #[error("ledger I/O failed: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("ledger serialisation failed: {0}")]
+    Serialization(#[from] serde_json::Error),
+    #[error("ledger is locked by another process: {0}")]
+    Locked(PathBuf),
+    #[error("ledger is corrupt at line {line}: {message}")]
+    Corrupt { line: usize, message: String },
+    #[error("invalid quota bucket or time window")]
+    InvalidBucket,
+    #[error("reservation was not found: {0}")]
+    UnknownReservation(String),
+    #[error("reservation has already been resolved: {0}")]
+    ReservationResolved(String),
+    #[error("local hard limit exceeded: limit {limit}, projected {projected}")]
+    HardLimitExceeded { limit: u64, projected: u64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageSummary {
+    pub used: u64,
+    pub reserved: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reservation {
+    pub id: String,
+    pub bucket_key: String,
+    pub window_start: i64,
+    pub window_end: i64,
+    pub units: u64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum EventKind {
+    Reserved,
+    Committed,
+    Released,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct LedgerEvent {
+    schema_version: u8,
+    kind: EventKind,
+    reservation_id: String,
+    bucket_key: String,
+    window_start: i64,
+    window_end: i64,
+    units: u64,
+    recorded_at_unix_ms: u128,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReservationState {
+    Reserved,
+    Committed,
+    Released,
+}
+
+#[derive(Clone, Debug)]
+struct ReservationRecord {
+    event: LedgerEvent,
+    state: ReservationState,
+}
+
+/// Append-only ledger. Clones and separately opened instances coordinate
+/// through the same lock file when they point to the same ledger path.
+#[derive(Clone, Debug)]
+pub struct QuotaLedger {
+    path: PathBuf,
+    lock_path: PathBuf,
+}
+
+impl QuotaLedger {
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self, LedgerError> {
+        let path = path.into();
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
+        OpenOptions::new().create(true).append(true).open(&path)?;
+        let mut lock_path = path.clone();
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(|value| format!("{value}.lock"))
+            .unwrap_or_else(|| "lock".to_string());
+        lock_path.set_extension(extension);
+        Ok(Self { path, lock_path })
+    }
+
+    /// Atomically reserve local units before dispatch. The hard limit includes
+    /// both committed usage and all outstanding reservations in this window.
+    pub fn reserve(
+        &self,
+        bucket_key: &str,
+        window_start: i64,
+        window_end: i64,
+        units: u64,
+        hard_limit: Option<u64>,
+    ) -> Result<Reservation, LedgerError> {
+        validate_bucket(bucket_key, window_start, window_end)?;
+        let _lock = self.acquire_lock()?;
+        let records = self.read_records()?;
+        let summary = summarise(&records, bucket_key, window_start, window_end);
+        let projected = summary.used.saturating_add(summary.reserved).saturating_add(units);
+        if let Some(limit) = hard_limit {
+            if projected > limit {
+                return Err(LedgerError::HardLimitExceeded { limit, projected });
+            }
+        }
+
+        let id = new_reservation_id();
+        let event = LedgerEvent {
+            schema_version: 1,
+            kind: EventKind::Reserved,
+            reservation_id: id.clone(),
+            bucket_key: bucket_key.to_string(),
+            window_start,
+            window_end,
+            units,
+            recorded_at_unix_ms: now_unix_ms()?,
+        };
+        self.append_event(&event)?;
+        Ok(Reservation {
+            id,
+            bucket_key: bucket_key.to_string(),
+            window_start,
+            window_end,
+            units,
+        })
+    }
+
+    /// Mark a reservation as consumed. Call immediately before dispatching the
+    /// API request so a process crash cannot make dispatched work disappear
+    /// from the local usage count.
+    pub fn commit(&self, reservation_id: &str) -> Result<(), LedgerError> {
+        self.resolve(reservation_id, EventKind::Committed)
+    }
+
+    /// Release only when the request is known not to have been dispatched.
+    pub fn release(&self, reservation_id: &str) -> Result<(), LedgerError> {
+        self.resolve(reservation_id, EventKind::Released)
+    }
+
+    pub fn usage(
+        &self,
+        bucket_key: &str,
+        window_start: i64,
+        window_end: i64,
+    ) -> Result<UsageSummary, LedgerError> {
+        validate_bucket(bucket_key, window_start, window_end)?;
+        let _lock = self.acquire_lock()?;
+        let records = self.read_records()?;
+        Ok(summarise(&records, bucket_key, window_start, window_end))
+    }
+
+    fn resolve(&self, reservation_id: &str, kind: EventKind) -> Result<(), LedgerError> {
+        let _lock = self.acquire_lock()?;
+        let records = self.read_records()?;
+        let record = records
+            .get(reservation_id)
+            .ok_or_else(|| LedgerError::UnknownReservation(reservation_id.to_string()))?;
+        if record.state != ReservationState::Reserved {
+            return Err(LedgerError::ReservationResolved(reservation_id.to_string()));
+        }
+        let mut event = record.event.clone();
+        event.kind = kind;
+        event.recorded_at_unix_ms = now_unix_ms()?;
+        self.append_event(&event)
+    }
+
+    fn acquire_lock(&self) -> Result<LedgerLock, LedgerError> {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&self.lock_path)
+        {
+            Ok(mut file) => {
+                writeln!(file, "pid={}", std::process::id())?;
+                file.sync_all()?;
+                Ok(LedgerLock {
+                    path: self.lock_path.clone(),
+                })
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                Err(LedgerError::Locked(self.lock_path.clone()))
+            }
+            Err(error) => Err(LedgerError::Io(error)),
+        }
+    }
+
+    fn read_records(&self) -> Result<HashMap<String, ReservationRecord>, LedgerError> {
+        let file = File::open(&self.path)?;
+        let reader = BufReader::new(file);
+        let mut records: HashMap<String, ReservationRecord> = HashMap::new();
+
+        for (index, line) in reader.lines().enumerate() {
+            let line_number = index + 1;
+            let line = line?;
+            if line.trim().is_empty() {
+                return Err(LedgerError::Corrupt {
+                    line: line_number,
+                    message: "blank lines are not valid ledger events".to_string(),
+                });
+            }
+            let event: LedgerEvent = serde_json::from_str(&line).map_err(|error| {
+                LedgerError::Corrupt {
+                    line: line_number,
+                    message: error.to_string(),
+                }
+            })?;
+            if event.schema_version != 1
+                || event.reservation_id.is_empty()
+                || event.bucket_key.is_empty()
+                || event.window_start >= event.window_end
+            {
+                return Err(LedgerError::Corrupt {
+                    line: line_number,
+                    message: "invalid event metadata or unsupported schema version".to_string(),
+                });
+            }
+
+            match event.kind {
+                EventKind::Reserved => {
+                    if records.contains_key(&event.reservation_id) {
+                        return Err(LedgerError::Corrupt {
+                            line: line_number,
+                            message: "duplicate reservation identifier".to_string(),
+                        });
+                    }
+                    records.insert(
+                        event.reservation_id.clone(),
+                        ReservationRecord {
+                            event,
+                            state: ReservationState::Reserved,
+                        },
+                    );
+                }
+                EventKind::Committed | EventKind::Released => {
+                    let Some(record) = records.get_mut(&event.reservation_id) else {
+                        return Err(LedgerError::Corrupt {
+                            line: line_number,
+                            message: "resolution event has no preceding reservation".to_string(),
+                        });
+                    };
+                    if record.state != ReservationState::Reserved
+                        || record.event.bucket_key != event.bucket_key
+                        || record.event.window_start != event.window_start
+                        || record.event.window_end != event.window_end
+                        || record.event.units != event.units
+                    {
+                        return Err(LedgerError::Corrupt {
+                            line: line_number,
+                            message: "reservation resolution does not match its original event"
+                                .to_string(),
+                        });
+                    }
+                    record.state = if event.kind == EventKind::Committed {
+                        ReservationState::Committed
+                    } else {
+                        ReservationState::Released
+                    };
+                }
+            }
+        }
+        Ok(records)
+    }
+
+    fn append_event(&self, event: &LedgerEvent) -> Result<(), LedgerError> {
+        let mut file = OpenOptions::new().append(true).open(&self.path)?;
+        serde_json::to_writer(&mut file, event)?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
+        Ok(())
+    }
+}
+
+struct LedgerLock {
+    path: PathBuf,
+}
+
+impl Drop for LedgerLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+fn validate_bucket(
+    bucket_key: &str,
+    window_start: i64,
+    window_end: i64,
+) -> Result<(), LedgerError> {
+    if bucket_key.trim().is_empty() || window_start >= window_end {
+        return Err(LedgerError::InvalidBucket);
+    }
+    Ok(())
+}
+
+fn summarise(
+    records: &HashMap<String, ReservationRecord>,
+    bucket_key: &str,
+    window_start: i64,
+    window_end: i64,
+) -> UsageSummary {
+    let mut summary = UsageSummary { used: 0, reserved: 0 };
+    for record in records.values() {
+        let event = &record.event;
+        if event.bucket_key != bucket_key
+            || event.window_start != window_start
+            || event.window_end != window_end
+        {
+            continue;
+        }
+        match record.state {
+            ReservationState::Committed => {
+                summary.used = summary.used.saturating_add(event.units);
+            }
+            ReservationState::Reserved => {
+                summary.reserved = summary.reserved.saturating_add(event.units);
+            }
+            ReservationState::Released => {}
+        }
+    }
+    summary
+}
+
+fn new_reservation_id() -> String {
+    let sequence = NEXT_RESERVATION_ID.fetch_add(1, Ordering::Relaxed);
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    format!("{}-{timestamp}-{sequence}", std::process::id())
+}
+
+fn now_unix_ms() -> Result<u128, LedgerError> {
+    Ok(SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| {
+            LedgerError::Io(std::io::Error::new(std::io::ErrorKind::Other, error))
+        })?
+        .as_millis())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn ledger() -> (tempfile::TempDir, QuotaLedger) {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("quota.jsonl");
+        let ledger = QuotaLedger::open(path).unwrap();
+        (directory, ledger)
+    }
+
+    #[test]
+    fn reservation_moves_to_used_when_committed() {
+        let (_directory, ledger) = ledger();
+        let reservation = ledger.reserve("drive.files.list", 100, 200, 3, Some(10)).unwrap();
+        assert_eq!(
+            ledger.usage("drive.files.list", 100, 200).unwrap(),
+            UsageSummary { used: 0, reserved: 3 }
+        );
+        ledger.commit(&reservation.id).unwrap();
+        assert_eq!(
+            ledger.usage("drive.files.list", 100, 200).unwrap(),
+            UsageSummary { used: 3, reserved: 0 }
+        );
+    }
+
+    #[test]
+    fn release_removes_outstanding_reservation() {
+        let (_directory, ledger) = ledger();
+        let reservation = ledger.reserve("gmail.messages.list", 10, 20, 2, Some(5)).unwrap();
+        ledger.release(&reservation.id).unwrap();
+        assert_eq!(
+            ledger.usage("gmail.messages.list", 10, 20).unwrap(),
+            UsageSummary { used: 0, reserved: 0 }
+        );
+    }
+
+    #[test]
+    fn hard_limit_counts_committed_and_outstanding_units() {
+        let (_directory, ledger) = ledger();
+        let reservation = ledger.reserve("drive.files.list", 1, 2, 4, Some(5)).unwrap();
+        ledger.commit(&reservation.id).unwrap();
+        let _pending = ledger.reserve("drive.files.list", 1, 2, 1, Some(5)).unwrap();
+        let error = ledger.reserve("drive.files.list", 1, 2, 1, Some(5)).unwrap_err();
+        assert!(matches!(
+            error,
+            LedgerError::HardLimitExceeded { limit: 5, projected: 6 }
+        ));
+    }
+
+    #[test]
+    fn unresolved_reservations_remain_counted_after_reopen() {
+        let (directory, ledger) = ledger();
+        let reservation = ledger.reserve("calendar.events.list", 1, 2, 2, Some(3)).unwrap();
+        let reopened = QuotaLedger::open(directory.path().join("quota.jsonl")).unwrap();
+        assert_eq!(
+            reopened.usage("calendar.events.list", 1, 2).unwrap(),
+            UsageSummary { used: 0, reserved: 2 }
+        );
+        assert!(!reservation.id.is_empty());
+    }
+
+    #[test]
+    fn stale_lock_fails_closed() {
+        let (directory, ledger) = ledger();
+        let lock_path = directory.path().join("quota.lock");
+        File::create(lock_path).unwrap();
+        assert!(matches!(
+            ledger.reserve("drive.files.list", 1, 2, 1, Some(5)),
+            Err(LedgerError::Locked(_))
+        ));
+    }
+
+    #[test]
+    fn malformed_ledger_fails_closed() {
+        let (directory, ledger) = ledger();
+        fs::write(directory.path().join("quota.jsonl"), b"{not-json}\n").unwrap();
+        assert!(matches!(
+            ledger.usage("drive.files.list", 1, 2),
+            Err(LedgerError::Corrupt { line: 1, .. })
+        ));
+    }
+
+    #[test]
+    fn duplicate_resolution_is_rejected() {
+        let (_directory, ledger) = ledger();
+        let reservation = ledger.reserve("drive.files.list", 1, 2, 1, Some(5)).unwrap();
+        ledger.commit(&reservation.id).unwrap();
+        assert!(matches!(
+            ledger.commit(&reservation.id),
+            Err(LedgerError::ReservationResolved(_))
+        ));
+    }
+}
