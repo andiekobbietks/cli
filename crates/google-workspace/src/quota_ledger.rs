@@ -215,11 +215,12 @@ impl QuotaLedger {
             .open(&self.lock_path)
         {
             Ok(mut file) => {
+                let lock = LedgerLock {
+                    path: self.lock_path.clone(),
+                };
                 writeln!(file, "pid={}", std::process::id())?;
                 file.sync_all()?;
-                Ok(LedgerLock {
-                    path: self.lock_path.clone(),
-                })
+                Ok(lock)
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 Err(LedgerError::Locked(self.lock_path.clone()))
@@ -447,7 +448,7 @@ mod tests {
     #[test]
     fn stale_lock_fails_closed() {
         let (directory, ledger) = ledger();
-        let lock_path = directory.path().join("quota.lock");
+        let lock_path = directory.path().join("quota.jsonl.lock");
         File::create(lock_path).unwrap();
         assert!(matches!(
             ledger.reserve("drive.files.list", 1, 2, 1, Some(5)),
