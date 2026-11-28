@@ -1,6 +1,6 @@
 # AKQuotaGuard foundation
 
-Status: design foundation only. No request-path behaviour is changed by this document.
+Status: policy-engine foundation implemented; request-path behaviour remains unchanged. The policy module is not yet connected to HTTP execution or persistent storage.
 
 AKQuotaGuard is a quota-governance layer for Google Workspace API clients. It must remain useful with the community `gws` CLI, Google's supported `gwscli`, direct API clients, and future agent runtimes. It must not assume that a local counter is Google's authoritative quota meter.
 
@@ -103,9 +103,22 @@ Every displayed number must be labelled as one of:
 
 A local ledger cannot see other applications, other devices, other users, or requests made outside this client. Therefore it cannot guarantee the true remaining Google project quota. Google Cloud quota dashboards and API responses remain authoritative.
 
+## Implemented slice
+
+The first runtime slice is in `crates/google-workspace/src/quota_policy.rs`, exported by the `google-workspace` crate. It provides a deterministic, side-effect-free policy evaluator with:
+
+- configurable warning thresholds (defaults: 70%, 85%, 95%);
+- an optional approval threshold (default: 95%);
+- an optional local hard limit;
+- projected-usage evaluation with saturating arithmetic;
+- fail-closed behaviour when usage is unknown but a hard limit is configured;
+- explicit invalid-policy and invalid-snapshot denials.
+
+Nine unit tests cover the core decision boundaries and arithmetic edge cases. They have been authored but have **not yet been executed** in this GitHub-connected editing session. This module does not persist counters, estimate Google quota units, emit AgentSON events, or alter HTTP retries.
+
 ## Integration sequence
 
-1. Add a pure policy model and deterministic unit tests; no HTTP behaviour changes.
+1. [x] Add a pure policy model and deterministic unit tests; no HTTP behaviour changes.
 2. Add a request/response observation interface at the existing shared client boundary.
 3. Add a local ledger behind an interface and cross-platform concurrency tests.
 4. Add preflight and status commands/tools.
